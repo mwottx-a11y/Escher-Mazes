@@ -9,7 +9,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1712; col
 #vignette { position: fixed; inset: 0; pointer-events: none;
   background: radial-gradient(ellipse at center, transparent 55%, rgba(20, 14, 6, .5) 100%); }
 #flash { position: fixed; inset: 0; pointer-events: none; background: #fff; opacity: 0; }
-#flash.go { animation: flash .7s ease-out; }
+
 @keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }
 
 #hud { position: fixed; inset: 0; pointer-events: none; color: var(--ink); }

@@ -1,8 +1,10 @@
 # Escher Mazes
 
-A first-person 3D maze game built with three.js, after the prints of M.C. Escher.
-Five impossible buildings in which no surface is only a wall: step onto a striped
-curve and the whole world turns 90° to put that wall under your feet.
+A first-person exploration game built with three.js, after the prints of M.C. Escher.
+Three impossible buildings (a castle, an aqueduct and a cube-shaped fortress) modelled
+in Blender. Step onto a striped curve and the whole world turns 90° to put the wall
+under your feet; bridges hang their arches sideways, and towers grow out of what was
+the ceiling a moment ago.
 
 ## Play
 
@@ -21,12 +23,12 @@ because browsers block ES modules on `file://`.)
 | W A S D | walk (Shift to run) |
 | Mouse, or ← → | look |
 | Space | jump |
-| E or click | use a sun-and-moon orb |
 | H | show the way for a few seconds |
-| R / M / Esc | restart level / mute / pause |
+| R | return to the path (also happens by itself if you fall off) |
+| M / P or Esc | mute / pause |
 
 On phones and tablets: a floating stick under your left thumb walks, your right thumb
-looks, a tap uses an orb, and there are Jump / Hint / Pause buttons. Portrait and
+looks, and there are Jump / Hint / Pause buttons. Portrait and
 landscape both work, and the game lowers its own resolution if the device struggles.
 
 ### Put it on your home screen
@@ -37,30 +39,36 @@ branch → this branch, `/ (root)`*. Then open the Pages URL on your phone and c
 **Add to Home Screen** (Safari: Share menu; Chrome: ⋮ menu). It launches full-screen
 from its own icon and keeps working offline.
 
-**Goal:** collect the golden tribars, then reach the sphere.
+**Goal:** there is no puzzle to solve. Wander, collect the golden tribars, and find the sphere.
 
-## The five levels
+## The three buildings
 
-1. **Relativity** – a small building that teaches the gravity ramps.
-2. **Belvedere** – open lattice walls and missing floors: leaps of faith that always land somewhere.
-3. **Day and Night** – orbs invert the world; some walls are solid only by day, others only by night.
-4. **Cubic Space Division** – a world with no outside. It repeats forever in every direction, and the distant figure you can see is you.
-5. **Metamorphosis** – all of it at once.
+1. **Belvedere** – a castle whose bridges fold back over its own courtyard, a spiral stair tower, and a wall you walk down.
+2. **Waterfall** – a square aqueduct you walk around on the *inside*, so the channel you left is always overhead.
+3. **Another World** – a cube castle with a courtyard on every face and six different directions of down.
 
-Things that keep it fair: every surface is toned by the world axis it faces (the
-three shades of an Escher cube), the cube in the corner shows how the world is
-currently turned, you leave footprints, and `H` draws the route to the next goal.
+Around each one float pieces of architecture you can't reach, built for other people's gravity.
 
 ## How it works
 
-- `src/maze.js` – the maze model. A walker is a state *(room, which face is the floor, day/night)*.
-  Levels are grown from a seed by simulating a walker, then loosened with extra openings, ramps and
-  phase walls. Every change is kept only if the level stays *sound*: nothing reachable can fall
-  forever, and every reachable state can get back to the start, so you can never be soft-locked.
-- `src/layout.js` – turns the model into boxes (walls, beams, ramps) for both rendering and collision.
-- `src/physics.js` – axis-aligned first-person physics with gravity along any of six directions.
-- `src/build.js`, `src/textures.js`, `src/audio.js` – meshes, canvas-drawn textures and synthesised sound. No asset files.
-- `src/game.js` – the game loop, HUD and rendering (endless levels are drawn by re-rendering the building at many offsets).
+- `blender/kit.py` – an architecture kit on Blender's Python API. A "turtle" carries a full frame
+  (position, forward, up) and lays masonry as it walks: decks, arcaded bridges, stairs, spiral towers,
+  courtyards, keeps, and the curved bends that roll gravity through 90°. Arches are real boolean cuts.
+- `blender/levels.py` – the three buildings, each a short program for the turtle.
+- `blender/build.py` – builds each level, bakes ambient occlusion with Cycles, and writes
+  `assets/<level>.glb` (mesh), `.ao.jpg` (lightmap), `.col.bin` (collision triangles) and `.json`
+  (spawn, treasures, exit, and the route used for hints, respawning and testing).
+- `src/collide.js`, `src/physics.js` – triangle-soup collision and a walker whose "up" is a free vector:
+  on a bend it follows the surface, elsewhere it settles on the nearest axis.
+- `src/litho.js` – the lithograph shader: world-space hatching and ashlar joints, baked shadow, fog.
+- `src/game.js`, `src/audio.js` – loading, game loop, HUD, touch controls, synthesised sound.
+
+### Rebuilding the levels
+
+```sh
+pip install bpy        # Blender as a Python module (needs Python 3.13 for bpy 5.x)
+npm run levels         # all three, about a minute each; add `-- --no-bake` for a quick pass
+```
 
 ## Tests
 
@@ -68,7 +76,8 @@ currently turned, you leave footprints, and `H` draws the route to the next goal
 npm test
 ```
 
-Generates all five levels and has a bot play each one to completion through the real
-physics, which proves the solver's idea of the maze matches the world you collide with.
+A bot walks each building's full route through the real collision and physics and must
+collect every tribar and reach the exit. `blender/build.py` also checks every point of the
+route for a floor and headroom and fails the build if any is missing.
 
-three.js r160 is vendored in `vendor/` (MIT licence).
+three.js r160 (with GLTFLoader) is vendored in `vendor/` (MIT licence).
