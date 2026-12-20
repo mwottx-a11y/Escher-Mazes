@@ -40,14 +40,23 @@ branch → this branch, `/ (root)`*. Then open the Pages URL on your phone and c
 from its own icon and keeps working offline.
 
 **Goal:** there is no puzzle to solve. Wander, collect the golden tribars, and find the sphere.
+Every building has several ways round, and `H` always shows the shortest way from where you
+are to the nearest thing you haven't found.
 
 ## The three buildings
 
-1. **Belvedere** – a castle whose bridges fold back over its own courtyard, a spiral stair tower, and a wall you walk down.
-2. **Waterfall** – a square aqueduct you walk around on the *inside*, so the channel you left is always overhead.
-3. **Another World** – a cube castle with a courtyard on every face and six different directions of down.
+1. **Belvedere** – a sunlit castle. From the bridge you can take the stair tower, walk straight up
+   the east wall, or leave by the west gate and come back through the garden; later the route
+   splits again into a high road of bridges that turn over and a low road round the outside.
+2. **Waterfall** – a square aqueduct you walk around on the *inside*, so the channel you left is
+   always overhead. A great column joins its floor to its ceiling, with a landing half way up
+   that also reaches the ring's wall.
+3. **Another World** – a cube castle at dusk with a chequered courtyard on every face and six
+   different directions of down. Cross its edges in any order.
 
-Around each one float pieces of architecture you can't reach, built for other people's gravity.
+Each has its own paint box: striped turrets, bunting, carpets, topiary, pennants. Around them
+drift clouds, balloons that each have their own idea of up, a pale flock and a dark flock of
+birds, and pieces of architecture you can't reach, built for other people's gravity.
 
 ## How it works
 
@@ -60,7 +69,8 @@ Around each one float pieces of architecture you can't reach, built for other pe
   (spawn, treasures, exit, and the route used for hints, respawning and testing).
 - `src/collide.js`, `src/physics.js` – triangle-soup collision and a walker whose "up" is a free vector:
   on a bend it follows the surface, elsewhere it settles on the nearest axis.
-- `src/litho.js` – the lithograph shader: world-space hatching and ashlar joints, baked shadow, fog.
+- `src/litho.js` – the print shader: flat colour with a different cast for each world axis, coloured
+  shadows from the baked occlusion, and engraver's hatching and masonry joints where it is dark.
 - `src/game.js`, `src/audio.js` – loading, game loop, HUD, touch controls, synthesised sound.
 
 ### Rebuilding the levels
@@ -76,8 +86,9 @@ npm run levels         # all three, about a minute each; add `-- --no-bake` for 
 npm test
 ```
 
-A bot walks each building's full route through the real collision and physics and must
-collect every tribar and reach the exit. `blender/build.py` also checks every point of the
+A bot walks every branch of each building through the real collision and physics and must
+collect every tribar and reach the exit. Loops are declared in the level program, and the build
+fails if one doesn't actually close. `blender/build.py` also checks every point of the
 route for a floor and headroom and fails the build if any is missing.
 
 three.js r160 (with GLTFLoader) is vendored in `vendor/` (MIT licence).

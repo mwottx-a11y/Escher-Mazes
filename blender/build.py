@@ -41,7 +41,7 @@ def make_object(name, verts, faces, colors=None):
 def build(name):
     t0 = time.time()
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    g = kit.Geo(); t = LEVELS[name](g)
+    g = kit.Geo(name); t = LEVELS[name](g)
 
     # ---- collision: triangulate in Blender, keep the per-face flag
     me = bpy.data.meshes.new('col'); me.from_pydata(g.cv, [], g.cf); me.update()
@@ -70,7 +70,8 @@ def build(name):
         if hit[0] is None or (near[0] is not None and near[3] < .62):
             bad += 1
             if bad <= 8: print(f'  ! tour {i} at {tuple(round(v, 1) for v in pos)}: ' + ('no floor' if hit[0] is None else f'only {near[3]:.2f} m clear'))
-    print(f'{name}: {len(g.f)} faces, {len(tris)} collision tris, {len(t.tour)} tour points, {len(t.items)} treasures, {bad} problems')
+    bad += t.check_links()
+    print(f'{name}: {len(g.f)} faces, {len(tris)} collision tris, {len(t.tour)} tour points, {len(t.items)} treasures, {len(t.links)} loops, {bad} problems')
 
     # ---- visible mesh
     ob = make_object('masonry', g.v, g.f, g.c)

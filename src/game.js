@@ -30,14 +30,25 @@ const skyGeo = new THREE.SphereGeometry(600, 32, 20);
 skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(skyGeo.attributes.position.count * 3), 3));
 const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
 sky.renderOrder = -10; scene.add(sky);
-function paintSky(top, bottom) {
-  const a = new THREE.Color(top), b = new THREE.Color(bottom), c = new THREE.Color();
+function paintSky([top, mid, bottom], stars) {
+  const a = new THREE.Color(top), m = new THREE.Color(mid), b = new THREE.Color(bottom), c = new THREE.Color();
   const p = skyGeo.attributes.position, col = skyGeo.attributes.color;
   for (let i = 0; i < p.count; i++) {
-    const t = Math.pow(THREE.MathUtils.clamp(p.getY(i) / 600 * 0.5 + 0.5, 0, 1), 0.8);
-    c.copy(b).lerp(a, t); col.setXYZ(i, c.r, c.g, c.b);
+    const y = p.getY(i) / 600;
+    if (y > 0) c.copy(m).lerp(a, Math.pow(y, 0.7)); else c.copy(m).lerp(b, Math.pow(-y, 0.8));
+    col.setXYZ(i, c.r, c.g, c.b);
   }
   col.needsUpdate = true;
+  sky.clear();
+  if (stars) {
+    const pos = [];
+    for (let i = 0; i < 700; i++) {
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.12, Math.random() - 0.5).normalize().multiplyScalar(570);
+      pos.push(v.x, v.y, v.z);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    sky.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xfff6d0, size: 2.2, sizeAttenuation: false, fog: false, depthWrite: false, transparent: true, opacity: 0.9 })));
+  }
 }
 
 // --- state -------------------------------------------------------------------
@@ -83,7 +94,7 @@ const hintDots = Array.from({ length: 60 }, () => new THREE.Mesh(new THREE.Spher
 
 function makeStars(meta, cfg) {
   const out = [], r = Math.random;
-  const mat = new THREE.MeshLambertMaterial({ color: cfg.paper, flatShading: true });
+  const mat = new THREE.MeshBasicMaterial({ color: cfg.paper });
   const line = new THREE.LineBasicMaterial({ color: cfg.ink });
   const geos = [new THREE.OctahedronGeometry(1), new THREE.IcosahedronGeometry(1), new THREE.DodecahedronGeometry(1), new THREE.TetrahedronGeometry(1.2)];
   for (let i = 0; i < 22; i++) {
@@ -99,6 +110,106 @@ function makeStars(meta, cfg) {
     world.add(g); out.push(g);
   }
   return out;
+}
+
+// Clouds, balloons and two flocks of birds (one pale, one dark, as in Day and Night).
+// Everything here is painted flat, with its shading baked into vertex colours.
+const LIGHT = new THREE.Vector3(0.45, 0.8, 0.4).normalize();
+function shaded(geo, colourOf, lo = 0.72) {
+  const g = geo.index ? geo.toNonIndexed() : geo; g.computeVertexNormals();
+  const p = g.attributes.position, n = g.attributes.normal, col = new Float32Array(p.count * 3), c = new THREE.Color(), q = new THREE.Vector3(), m = new THREE.Vector3();
+  for (let i = 0; i < p.count; i += 3) {
+    q.set(0, 0, 0); for (let k = 0; k < 3; k++) q.add(m.fromBufferAttribute(p, i + k)); q.multiplyScalar(1 / 3);
+    m.fromBufferAttribute(n, i);
+    c.set(colourOf(q)).multiplyScalar(lo + (1 - lo) * (0.5 + 0.5 * m.dot(LIGHT)));
+    for (let k = 0; k < 3; k++) col.set([c.r, c.g, c.b], (i + k) * 3);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+const flat = new THREE.MeshBasicMaterial({ vertexColors: true });
+function makeLife(meta, cfg) {
+  const out = [], r = Math.random, C = V(meta.center), R = meta.radius;
+  const clear = (p, d) => { for (let i = 0; i < meta.tour.length; i += 3) { const t = meta.tour[i]; if ((t[0] - p.x) ** 2 + (t[1] - p.y) ** 2 + (t[2] - p.z) ** 2 < d * d) return false; } return true; };
+  const place = (min, max, d) => {
+    let p;
+    for (let k = 0; k < 60; k++) { p = C.clone().addScaledVector(new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize(), min + r() * (max - min)); if (clear(p, d)) break; }
+    return p;
+  };
+  const axes = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(V);
+
+  const puff = new THREE.IcosahedronGeometry(1, 1);
+  for (let i = 0; i < 11; i++) {                         // clouds
+    const g = new THREE.Group(), n = 4 + Math.floor(r() * 4);
+    const geo = shaded(puff.clone(), () => 0xffffff, 0.8);
+    for (let k = 0; k < n; k++) {
+      const m = new THREE.Mesh(geo, flat); m.position.set((k - n / 2) * 1.1 + r() * 0.4, r() * 0.5, r() * 0.8 - 0.4);
+      m.scale.setScalar(0.8 + r() * 0.7 - Math.abs(k - n / 2) * 0.12); g.add(m);
+    }
+    g.position.copy(place(R * 0.7 + 20, R + 110, 26)); g.scale.setScalar(5 + r() * 7); g.rotation.y = r() * 6;
+    const axis = new THREE.Vector3(r() - 0.5, r() + 0.5, r() - 0.5).normalize(), w = (r() - 0.5) * 0.02, base = g.position.clone().sub(C);
+    g.userData.tick = (t) => g.position.copy(base).applyAxisAngle(axis, t * w).add(C);
+    world.add(g); out.push(g);
+  }
+  for (let i = 0; i < 7; i++) {                          // balloons, each with its own idea of up
+    const g = new THREE.Group(), a = cfg.balloons[i % cfg.balloons.length], b = i % 2 ? 0xffffff : cfg.balloons[(i + 1) % cfg.balloons.length];
+    const env = new THREE.Mesh(shaded(new THREE.SphereGeometry(1, 12, 10), (q) => (Math.floor((Math.atan2(q.z, q.x) / Math.PI + 1) * 6) % 2 ? a : b), 0.8), flat);
+    env.scale.set(1, 1.2, 1);
+    const neck = new THREE.Mesh(shaded(new THREE.CylinderGeometry(0.5, 0.2, 0.6, 8, 1, true), () => a), flat); neck.position.y = -1.25;
+    const basket = new THREE.Mesh(shaded(new THREE.BoxGeometry(0.42, 0.34, 0.42), () => 0x8a5a3c), flat); basket.position.y = -1.95;
+    g.add(env, neck, basket);
+    const up = axes[Math.floor(r() * axes.length)], base = place(R * 0.45 + 12, R + 40, 17), ph = r() * 6;
+    g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up); g.scale.setScalar(2.6 + r() * 2.4);
+    g.userData.tick = (t) => { g.position.copy(base).addScaledVector(up, Math.sin(t * 0.35 + ph) * 2.5); g.rotateY(0.002); };
+    world.add(g); out.push(g);
+  }
+  const wing = new THREE.BufferGeometry();
+  wing.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.28, 0, 0, 0.3, 1.1, 0, 0.12], 3));
+  cfg.birds.forEach((colour, f) => {                      // flocks
+    const mat = new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide });
+    const n = new THREE.Vector3(r() - 0.5, r() * 0.6 + 0.5, r() - 0.5).normalize(), e1 = new THREE.Vector3(1, 0, 0).cross(n).normalize(), e2 = n.clone().cross(e1);
+    const rad = R * (0.6 + 0.3 * f) + 14, w = (f ? -1 : 1) * 9 / rad, lift = (f ? -1 : 1) * R * 0.25;
+    for (let i = 0; i < 15; i++) {
+      const g = new THREE.Group(), L = new THREE.Mesh(wing, mat), Rw = new THREE.Mesh(wing, mat); Rw.scale.x = -1;
+      const body = new THREE.Mesh(wing, mat); body.rotation.z = Math.PI / 2; body.scale.set(0.25, 1, 1.6);
+      g.add(L, Rw, body); g.scale.setScalar(1.0);
+      const row = Math.ceil(i / 2), side = i % 2 ? 1 : -1, ph = r() * 6, next = new THREE.Vector3();
+      const at = (t, o) => { const a = t * w - row * 2.4 / rad; return o.copy(C).addScaledVector(e1, Math.cos(a) * (rad + side * row * 1.6)).addScaledVector(e2, Math.sin(a) * (rad + side * row * 1.6)).addScaledVector(n, lift + Math.sin(a * 3 + ph) * 3); };
+      g.userData.tick = (t) => {
+        at(t, g.position); at(t + 0.2, next); g.up.copy(n); g.lookAt(next);
+        const flap = Math.sin(t * 9 + ph) * 0.75; L.rotation.z = flap; Rw.rotation.z = -flap;
+      };
+      world.add(g); out.push(g);
+    }
+  });
+  return out;
+}
+
+// The route as a graph: consecutive tour points are joined, and so are points from different
+// parts of the tour that coincide, which is what makes a loop a loop.
+function buildGraph(tour) {
+  const n = tour.length, adj = Array.from({ length: n }, () => []);
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  for (let i = 0; i + 1 < n; i++) { const w = d(tour[i], tour[i + 1]); adj[i].push([i + 1, w]); adj[i + 1].push([i, w]); }
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    const a = tour[i], b = tour[j];
+    if (Math.abs(a[0] - b[0]) > 1.3 || Math.abs(a[1] - b[1]) > 1.3 || Math.abs(a[2] - b[2]) > 1.3) continue;
+    const w = d(a, b);
+    if (w < 1.3 && a[3] * b[3] + a[4] * b[4] + a[5] * b[5] > 0.9) { adj[i].push([j, w]); adj[j].push([i, w]); }
+  }
+  return adj;
+}
+function shortestPath(adj, from, targets) {
+  const n = adj.length, dist = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n);
+  dist[from] = 0;
+  for (;;) {
+    let u = -1;
+    for (let i = 0; i < n; i++) if (!done[i] && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0 || dist[u] === Infinity) return null;
+    if (targets.has(u)) { const path = []; for (let k = u; k >= 0; k = prev[k]) path.push(k); return path.reverse(); }
+    done[u] = 1;
+    for (const [v, w] of adj[u]) if (dist[u] + w < dist[v]) { dist[v] = dist[u] + w; prev[v] = u; }
+  }
 }
 
 // --- loading -----------------------------------------------------------------
@@ -134,14 +245,15 @@ async function loadLevel(i) {
     o.material = /water/i.test(o.name) || /water/i.test(o.parent?.name || '') ? water : litho; o.frustumCulled = false; } });
   world.add(data.model);
   Object.assign(G, { idx: i, cfg, meta: data.meta, tri: data.tri, mats: [litho, water], water });
-  renderer.setClearColor(cfg.fog); paintSky(cfg.sky[0], cfg.sky[1]);
+  renderer.setClearColor(cfg.fog); paintSky(cfg.sky, cfg.stars);
   scene.fog = new THREE.FogExp2(cfg.fog, cfg.dens);
 
   G.itemObjs = data.meta.items.map((it) => { const k = makeTribar(); k.position.copy(V(it.pos)); world.add(k); return k; });
   G.left = new Set(data.meta.items.map((_, k) => k));
   G.exitObj = makeExit(); G.exitObj.position.copy(V(data.meta.exit.pos)); world.add(G.exitObj);
   for (const d of hintDots) { d.visible = false; world.add(d); }
-  G.stars = makeStars(data.meta, cfg);
+  G.stars = makeStars(data.meta, cfg).concat(makeLife(data.meta, cfg));
+  G.graph = data.graph ||= buildGraph(data.meta.tour);
 
   const sp = data.meta.spawn;
   placePlayer(G.pl, sp.pos, sp.up);
@@ -267,10 +379,9 @@ function showHint() {
   if (G.mode !== 'playing') return;
   const tour = G.meta.tour, here = nearestTour(tour, G.pl.pos, G.pl.up, 12);
   if (here < 0) { toast('You are off the path. Press R to return to it.'); return; }
-  const targets = G.left.size ? [...G.left].map((k) => G.meta.items[k].tour) : [G.meta.exit.tour];
-  const goal = targets.reduce((a, b) => (Math.abs(b - here) < Math.abs(a - here) ? b : a));
-  const dir = Math.sign(goal - here) || 1, pts = [];
-  for (let i = here; i !== goal + dir && pts.length < 70; i += dir) pts.push(tour[i].slice(0, 3).map((v, k) => v + tour[i][k + 3] * 0.9));
+  const targets = new Set(G.left.size ? [...G.left].map((k) => G.meta.items[k].tour) : [G.meta.exit.tour]);
+  const path = shortestPath(G.graph, here, targets) || [here];     // the nearest thing still to find, by any route
+  const pts = path.slice(0, 70).map((i) => tour[i].slice(0, 3).map((v, k) => v + tour[i][k + 3] * 0.9));
   if (pts.length < 2) pts.push(pts[0].map((v, k) => v + tour[here][k + 3] * 0.6));
   G.hintPts = pts; G.hintLen = 0;
   for (let i = 1; i < pts.length; i++) G.hintLen += Math.hypot(...pts[i].map((v, k) => v - pts[i - 1][k]));
@@ -401,7 +512,7 @@ function animate(dt) {
   const t = (G.t += dt);
   if (!G.meta) return;
   for (const k of G.itemObjs) { k.rotation.set(t * 0.7, t * 1.1, 0); k.userData.halo.rotation.set(t * 1.3, 0, t); }
-  for (const s of G.stars) { s.rotation.x += s.userData.spin.x * dt; s.rotation.y += s.userData.spin.y * dt; }
+  for (const s of G.stars) { if (s.userData.tick) s.userData.tick(t); else { s.rotation.x += s.userData.spin.x * dt; s.rotation.y += s.userData.spin.y * dt; } }
   if (G.water) G.water.uniforms.time.value = t;
   if (G.exitObj) {
     const u = G.exitObj.userData, awake = G.left.size === 0, sp = awake ? 2.2 : 0.35;

@@ -1,5 +1,5 @@
 // Offline support: try the network first so updates arrive, fall back to the cache.
-const CACHE = 'escher-mazes-v2';
+const CACHE = 'escher-mazes-v3';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/three.module.min.js', 'vendor/loaders/GLTFLoader.js', 'vendor/utils/BufferGeometryUtils.js',
   'src/game.js', 'src/levels.js', 'src/physics.js', 'src/collide.js', 'src/litho.js', 'src/audio.js'];

@@ -28,7 +28,31 @@ WOOD = (0.66, 0.50, 0.34, 1)
 GOLD_A = (0.98, 0.72, 0.22, 0)   # alpha 0 = unshaded "signal" surface
 GOLD_B = (1.00, 0.95, 0.74, 0)
 
+LEAF = (0.30, 0.55, 0.30, 1)
+FLAG = (0.90, 0.30, 0.30, 1)
+PAVE2 = (0.80, 0.70, 0.60, 1)
+STRIPE = (0.85, 0.60, 0.60, 1)
+CARPET = (0.70, 0.20, 0.20, 1)
+
 SOLID, BEND = 1, 2
+
+
+def srgb(h, a=1.0):
+    return ((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255, a     # Blender stores these as sRGB bytes
+
+# Each building has its own paint box. Alpha says how the shader treats a face:
+# 1 = dressed stone (joints + hatching), 0.6 = painted (hatching only), 0 = bright signal stripe.
+PALETTES = {
+    'belvedere': dict(stone=0xf7e2bd, trim=0xf4b79a, dark=0xdb8d6c, pave=0xfff2d8, pave2=0xf6c9a0, stripe=0xf08a8a, carpet=0xc93a4b, wood=0x8a5a3c,
+                      roofs=[0xd9482b, 0x2a9d8f, 0xe9a820, 0x7b4fa3], leaves=[0x4caf50, 0x2e8b57, 0x9ccc3c], flags=[0xff4d6d, 0xffd23f, 0x3ec1d3, 0xff8c42, 0xffffff],
+                      bends=[0xff8c1a, 0xff4d6d, 0xffc61a], bendB=0xfff6dc),
+    'waterfall': dict(stone=0xe4f3e6, trim=0xffd9a0, dark=0x62b5aa, pave=0xf8fff4, pave2=0xbfe6dc, stripe=0xffb38a, carpet=0x1f8fb0, wood=0x7a5a40,
+                      roofs=[0xff6f61, 0xf4c430, 0x6a4c93, 0x1982c4], leaves=[0x3fa66b, 0x7cc36a, 0x2f8f7a], flags=[0xff6f61, 0xffe066, 0x70d6ff, 0xff70a6, 0xffffff],
+                      bends=[0x1fb5c9, 0xff6f61, 0xffc61a], bendB=0xf4fffb),
+    'another-world': dict(stone=0xddd7f8, trim=0xf9b4d0, dark=0x7673cc, pave=0xfdf6ff, pave2=0xc9b6ee, stripe=0xffa0c8, carpet=0x8e2fa8, wood=0x6b4a5e,
+                          roofs=[0xff7a00, 0xe0218a, 0x22c1c3, 0xffd400], leaves=[0x3ccf91, 0x1fa39a, 0xb4e05a], flags=[0xff7a00, 0xffe14d, 0x22c1c3, 0xff5fa2, 0xffffff],
+                          bends=[0xff7a00, 0xe0218a, 0x22c1c3], bendB=0xfffbe8),
+}
 
 T = Matrix.Translation
 def RX(d): return Matrix.Rotation(math.radians(d), 4, 'X')
@@ -129,13 +153,40 @@ def xform(mesh, M):
 
 # ----------------------------------------------------------------- geometry
 class Geo:
-    def __init__(self):
+    def __init__(self, pal='belvedere'):
+        import random
+        self.pal = PALETTES[pal]; self.rnd = random.Random(3); self.n = {}
         self.v, self.f, self.c = [], [], []          # visible masonry
         self.cv, self.cf, self.cflag = [], [], []    # collision
         self.wv, self.wf = [], []                    # water
 
+    def paint(self, color):
+        """Turn a symbolic colour into this building's actual paint."""
+        p, r = self.pal, self.rnd
+        def cyc(key, a):
+            i = self.n.get(key, 0); self.n[key] = i + 1
+            return srgb(p[key][i % len(p[key])], a)
+        def stone(key):
+            c = srgb(p[key]); v = r.uniform(.90, 1.04)
+            return (min(1, c[0] * v * r.uniform(.95, 1.05)), min(1, c[1] * v * r.uniform(.95, 1.05)), min(1, c[2] * v * r.uniform(.95, 1.05)), 1)
+        if color == STONE: return stone('stone')
+        if color == STONE2: return stone('trim')
+        if color == DARK: return stone('dark')
+        if color == STRIPE: return stone('stripe')
+        if color == PAVE: return srgb(p['pave'])
+        if color == PAVE2: return srgb(p['pave2'])
+        if color == CARPET: return srgb(p['carpet'], .6)
+        if color == WOOD: return srgb(p['wood'], .6)
+        if color == ROOF: return cyc('roofs', .6)
+        if color == LEAF: return cyc('leaves', .6)
+        if color == FLAG: return cyc('flags', .6)
+        if color == GOLD_A: return cyc('bends', 0)
+        if color == GOLD_B: return srgb(p['bendB'], 0)
+        return color
+
     def add(self, M, mesh, color=STONE, col=SOLID, vis=True):
         verts, faces = mesh
+        if vis: color = self.paint(color)
         pts = [tuple(M @ Vector(p)) for p in verts]
         if vis:
             o = len(self.v); self.v += pts
@@ -229,6 +280,46 @@ def arches_under(g, M, L, depth, tiers=1, hw=1.7):
         g.add(M, box(-hw - .12, hw + .12, y0 - .1, y1 + .1, -TH - .6 - a - .3, -TH - .6 - a), STONE2, col=0)
 
 
+def flag(g, M, h=1.9):
+    """A pennant on a pole, standing on M."""
+    M = M @ RZ(g.rnd.uniform(0, 360))
+    g.add(M, lathe([(.045, 0), (.045, h)], 4), WOOD, col=0)
+    g.add(M, lathe([(.11, h), (0, h + .16)], 6), GOLD_B, col=0)
+    g.add(M, ([(0, 0, h - .05), (0, 0, h - .65), (1.25, 0, h - .35)], [(0, 1, 2)]), FLAG, col=0)
+
+
+def tree(g, M, kind=0, s=1.0, pot=True):
+    """Clipped topiary: a ball, a cone, or two balls on a stick."""
+    M = M @ Matrix.Scale(s, 4)
+    if pot: g.add(M, lathe([(.34, 0), (.5, .55), (.4, .55)], 8), STONE2, col=0)
+    g.add(M, lathe([(.12, .3), (.09, 1.5)], 6), WOOD, col=0)
+    def ball(r, z): return lathe([(0, z - r)] + [(r * math.sin(math.radians(q)), z - r * math.cos(math.radians(q))) for q in range(30, 180, 30)] + [(0, z + r)], 10)
+    if kind % 3 == 0: g.add(M, ball(.95, 2.2), LEAF, col=0)
+    elif kind % 3 == 1: g.add(M, lathe([(.95, 1.1), (0, 3.6)], 10), LEAF, col=0)
+    else:
+        g.add(M, ball(.75, 1.9), LEAF, col=0); g.add(M, lathe([(.07, 2.5), (.07, 3.0)], 6), WOOD, col=0); g.add(M, ball(.5, 3.3), LEAF, col=0)
+
+
+def bunting(g, M, L):
+    """Strings of pennants along both sides of a walk."""
+    n = max(4, round(L / .75))
+    for sx in (-1, 1):
+        x = sx * RAIL
+        for y in (.3, L - .3): g.add(M, lathe([(.05, .9), (.05, 3.1)], 4, x, y), WOOD, col=0)
+        for i in range(n):
+            u = (i + .5) / n; y = .3 + (L - .6) * u; z = 3.05 - .55 * math.sin(math.pi * u)
+            g.add(M, ([(x, y - .26, z), (x, y + .26, z), (x, y, z - .5)], [(0, 1, 2)]), FLAG, col=0)
+
+
+def chequer(g, M, x0, y0, n, size, z=.02):
+    """Alternate squares of a second paving colour."""
+    for i in range(n):
+        for j in range(n):
+            if (i + j) % 2: continue
+            a, b = x0 + i * size, y0 + j * size
+            g.add(M, ([(a, b, z), (a + size, b, z), (a + size, b + size, z), (a, b + size, z)], [(0, 1, 2, 3)]), PAVE2, col=0)
+
+
 def pavilion(g, M, r=2.3, roof='dome', h=3.3):
     """Four columns and a roof, centred on M."""
     for sx in (-1, 1):
@@ -238,16 +329,20 @@ def pavilion(g, M, r=2.3, roof='dome', h=3.3):
     g.add(M, carve(box(-e, e, -e, e, h, h + .45), [box(-r + .3, r - .3, -r + .3, r - .3, h - 1, h + 1)]), STONE)
     if roof == 'dome':
         prof = [(e * math.cos(math.radians(t)), h + .45 + e * .95 * math.sin(math.radians(t))) for t in range(0, 90, 15)] + [(.12, h + .45 + e * .95), (.12, h + 1.3 + e), (0, h + 1.7 + e)]
-        g.add(M, lathe([(e, h + .45)] + prof[1:], 16), ROOF)
+        g.add(M, lathe([(e, h + .45)] + prof[1:], 16), ROOF); flag(g, M @ T((0, 0, h + 1.6 + e)), 1.5)
     elif roof == 'pyr':
-        g.add(M, lathe([(e * 1.5, h + .45), (0, h + .45 + e * 1.3)], 4, 0, 0, math.pi / 4), ROOF)
+        g.add(M, lathe([(e * 1.5, h + .45), (0, h + .45 + e * 1.3)], 4, 0, 0, math.pi / 4), ROOF); flag(g, M @ T((0, 0, h + .35 + e * 1.3)))
     else:
-        g.add(M, lathe([(e + .2, h + .45), (0, h + .45 + e * 1.8)], 12), ROOF)
+        g.add(M, lathe([(e + .2, h + .45), (0, h + .45 + e * 1.8)], 12), ROOF); flag(g, M @ T((0, 0, h + .35 + e * 1.8)))
 
 
 def turret(g, M, r=2.0, z0=-4, z1=6.5):
-    g.add(M, lathe([(r * 1.08, z0), (r, z0 + 2), (r, z1 - .6), (r + .3, z1 - .4), (r + .3, z1)], 12), STONE)
-    g.add(M, lathe([(r + .55, z1), (0, z1 + r * 1.9)], 12), ROOF)
+    g.add(M, lathe([(r * 1.08, z0), (r, z0 + 2)], 12), STONE)
+    n = max(2, round((z1 - z0 - 2.6) / 1.1)); dz = (z1 - z0 - 2.6) / n            # candy-striped drum
+    for i in range(n):
+        g.add(M, lathe([(r, z0 + 2 + i * dz), (r, z0 + 2 + (i + 1) * dz)], 12), STRIPE if i % 2 else STONE)
+    g.add(M, lathe([(r, z1 - .6), (r + .3, z1 - .4), (r + .3, z1)], 12), STONE2)
+    g.add(M, lathe([(r + .55, z1), (0, z1 + r * 1.9)], 12), ROOF); flag(g, M @ T((0, 0, z1 + r * 1.9 - .1)))
 
 
 def keep(g, M, s=3.0, h=11.0, roof=True):
@@ -261,7 +356,10 @@ def keep(g, M, s=3.0, h=11.0, roof=True):
     g.add(M, carve(box(-s, s, -s, s, 0, h), cut), STONE)
     g.add(M, box(-s - .25, s + .25, -s - .25, s + .25, h - .5, h - .2), STONE2, col=0)
     perimeter(g, M @ T((0, -s - .2, h)), s + .2, 2 * s + .4, '', 'cren')
-    if roof: g.add(M, lathe([(s * 1.05, h), (0, h + s * 1.6)], 4, 0, 0, math.pi / 4), ROOF)
+    if roof: g.add(M, lathe([(s * 1.05, h), (0, h + s * 1.6)], 4, 0, 0, math.pi / 4), ROOF); flag(g, M @ T((0, 0, h + s * 1.6 - .1)), 2.4)
+    for k in range(4):                                  # banners below the windows
+        Rk = M @ RZ(90 * k)
+        g.add(Rk, ([(s + .03, -.55, 1.9), (s + .03, .55, 1.9), (s + .03, .55, .5), (s + .03, 0, .15), (s + .03, -.55, .5)], [(0, 1, 2, 3, 4)]), FLAG, col=0)
 
 
 # ------------------------------------------------------------------- turtle
@@ -269,7 +367,7 @@ class Turtle:
     def __init__(self, geo, M=None, style='cren'):
         self.g = geo; self.M = M or Matrix.Identity(4)
         self.style = style; self.tour = []; self.items = []; self.exit = None; self.stack = []
-        self.spawn = None
+        self.spawn = None; self.links = []
 
     # bookkeeping
     def tp(self, p=(0, 0, 0), up=(0, 0, 1)):
@@ -296,6 +394,22 @@ class Turtle:
         self.tour += back
         self.M = M; self.style = st
 
+    def link(self):
+        """Declare that the turtle has arrived somewhere another part of the route also reaches: a loop."""
+        self.links.append((self.stack[-1][1] if self.stack else 0, len(self.tour) - 1))
+
+    def join(self): self.link(); self.pop()
+
+    def check_links(self):
+        """Every declared loop must really close. Returns the number that do not."""
+        bad = 0
+        for a, b in self.links:
+            p = self.tour[b]
+            ok = any((i < a - 1 or i > 2 * b - a + 2) and sum((p[k] - q[k]) ** 2 for k in range(3)) < .6 and sum(p[k] * q[k] for k in range(3, 6)) > .9
+                     for i, q in enumerate(self.tour))
+            if not ok: bad += 1; print('  ! loop does not close at', tuple(round(v, 1) for v in p[:3]))
+        return bad
+
     def turn(self, d): self.M = self.M @ RZ(90 if d == 'L' else -90 if d == 'R' else 180)
 
     def skip(self, L):
@@ -313,6 +427,8 @@ class Turtle:
             y = (i + .5) * L / max(1, round(L / 2))
             for s in (-1, 1):
                 g.add(M, extrude_y([(s * (HW - .5), -TH - .55), (s * (HW + .12), -.3), (s * (HW - .5), -.3)], y - .15, y + .15), STONE2, col=0)
+        if st == 'bal': g.add(M, ([(-.7, 0, .02), (.7, 0, .02), (.7, L, .02), (-.7, L, .02)], [(0, 1, 2, 3)]), CARPET, col=0)
+        if st in ('cren', 'bal') and L >= 10 and not roof: bunting(g, M, L)
         if st == 'arcade' or roof:
             g.add(M, box(-HW - .1, HW + .1, 0, L, 3.2, 3.45), STONE2)
             g.add(M, extrude_y([(-HW - .45, 3.45), (HW + .45, 3.45), (0, 4.9)], -.2, L + .2), ROOF)
@@ -410,6 +526,9 @@ class Turtle:
         g.add(M, box(-h - .15, h + .15, -.15, size + .15, -.32, -.12), STONE2, col=0)
         perimeter(g, M, h, size, 'B' + exits, st)
         C = M @ T((0, h, 0))
+        e = h - 1.0
+        g.add(C, ([(-e, -e, .02), (e, -e, .02), (e, e, .02), (-e, e, .02)], [(0, 1, 2, 3)]), PAVE2, col=0)
+        g.add(C @ RZ(45), ([(-e * .68, -e * .68, .035), (e * .68, -e * .68, .035), (e * .68, e * .68, .035), (-e * .68, e * .68, .035)], [(0, 1, 2, 3)]), PAVE, col=0)
         if st in ('cren', 'bal') and not top:
             for sx in (-1, 1):
                 for sy in (-1, 1):
@@ -441,11 +560,17 @@ class Turtle:
             for y in (0, n):
                 turret(g, M @ T((sx * h, y, 0)), 2.2, -6, 7.4)
         C = M @ T((0, h, 0))
+        chequer(g, C, -h + 1.5, -h + 1.5, round((n - 3) / 3), 3.0)
         if feature:
+            for i, (x, y) in enumerate(((h - 3.2, -h + 3.2), (h - 3.2, -3.4), (h - 3.2, 2.6), (-3.2, h - 2.8), (3.0, -h + 2.6), (-1.2, -h + 2.6))):
+                tree(g, C @ T((x, y, 0)), i, 1.25)
             keep(g, C @ T((h - 5.0, h - 5.0, 0)), 2.8, 13 if feature == 'castle' else 9)
             # cloister along the left wall
             A = C @ T((-h + 3.6, -h + 2.5, 0))
-            rail(g, A, n - 5.0, 'arcade')
+            if 'L' in exits:                   # leave the west gate clear
+                seg = (n - 5.0 - 4.4) / 2
+                rail(g, A, seg, 'arcade'); rail(g, A @ T((0, seg + 4.4, 0)), seg, 'arcade')
+            else: rail(g, A, n - 5.0, 'arcade')
             g.add(A, extrude_y([(-2.9, 3.9), (.35, 3.2), (.35, 3.4), (-2.9, 4.2)], -.2, n - 4.8), ROOF)
             # fountain
             Fm = C @ T((-4.8, -5.2, 0))
@@ -479,7 +604,7 @@ class Turtle:
             cut.append(xform(arch_cutter(.9, 1.2, 4, 6), T((ax, 0, 2.2 + h * (k + 1.2) / 3)) @ RZ(math.degrees(a))))
         g.add(M, carve(shell, cut), STONE)
         g.add(M, lathe([(5.2, zt - .5), (5.5, zt - .3), (5.5, zt)], 20, ax, 0), STONE2, col=0)
-        g.add(M, lathe([(5.8, zt), (0, zt + 6.5)], 20, ax, 0), ROOF)
+        g.add(M, lathe([(5.8, zt), (0, zt + 6.5)], 20, ax, 0), ROOF); flag(g, M @ T((ax, 0, zt + 6.4)), 2.6)
         self.M = M
         m = 24 * turns
         for i in range(1, m + 1):
@@ -499,7 +624,8 @@ class Turtle:
         g.add(C, carve(lathe([(r + .1, 3.7), (r + .1, 4.3)], 16), [lathe([(r - .9, 3), (r - .9, 5)], 16)]), STONE)
         dome = [(r + .2, 4.3)] + [((r + .1) * math.cos(math.radians(t)), 4.3 + (r + .1) * .9 * math.sin(math.radians(t))) for t in range(10, 90, 10)]
         top = 4.3 + (r + .1) * .9
-        g.add(C, lathe(dome + [(.5, top), (.5, top + .9), (.75, top + 1.0), (0, top + 2.0)], 16), ROOF)
+        g.add(C, lathe(dome + [(.5, top), (.5, top + .9), (.75, top + 1.0), (0, top + 2.0)], 16), ROOF); flag(g, C @ T((0, 0, top + 1.9)), 2.4)
+        g.add(C, lathe([(r - 1.2, .02), (r - .2, .02)], 16), PAVE2, col=0)
         self.skip(r)
 
 
@@ -518,6 +644,17 @@ def folly(g, M, kind):
         t.walk(24, 'curb', under='arch', depth=13, tiers=2, water=True)
     elif kind == 4:    # stair tower
         t.walk(6, 'bal'); t.spiral(1, 6, depth=9); t.walk(6, 'bal'); t.plat('', top='cone')
+    elif kind == 6:    # a balloon that has slipped its mooring
+        C = M @ T((0, 9, 4)); r = 4.2; n = 12
+        prof = [(r * math.sin(math.radians(a)) * (1 if a > 60 else .55 + .45 * a / 60), -r * 1.15 * math.cos(math.radians(a))) for a in range(15, 180, 15)] + [(0, r * 1.15)]
+        for k in range(n):                      # gores in alternating colours
+            a0, a1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+            v = [(q * math.cos(a), q * math.sin(a), z) for q, z in prof for a in (a0, a1)]
+            f = [(2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2) for j in range(len(prof) - 1)]
+            g.add(C, (v, f), FLAG if k % 2 else GOLD_B, col=0)
+        g.add(C, box(-.8, .8, -.8, .8, -r * 1.15 - 3.2, -r * 1.15 - 2.0), WOOD, col=0)
+        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            g.add(C, lathe([(.03, -r * 1.15 - 2.0), (.03, -r * .95)], 3, sx * .75, sy * .75), WOOD, col=0)
     else:              # a bridge that turns over
         t.plat('F', top='pyr'); t.leave('F'); t.walk(6, 'bal', under='arch', depth=7); t.twist('R'); t.walk(6, 'bal'); t.plat('', top='dome')
 
@@ -539,5 +676,5 @@ def scatter(g, tour, count, seed, near=16.0, reach=(20, 44)):
         if any((c - p).length < near + 11 for p in pts): continue
         if any((c - q).length < 27 for q in placed): continue
         placed.append(c)
-        folly(g, T(c) @ rnd.choice(rots) @ T((0, -9, 0)), len(placed) % 6)
+        folly(g, T(c) @ rnd.choice(rots) @ T((0, -9, 0)), len(placed) % 7)
     return len(placed)
