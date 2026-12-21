@@ -1,8 +1,8 @@
 // Offline support: try the network first so updates arrive, fall back to the cache.
-const CACHE = 'escher-mazes-v3';
+const CACHE = 'escher-mazes-v4';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
-  'vendor/three.module.min.js', 'vendor/loaders/GLTFLoader.js', 'vendor/utils/BufferGeometryUtils.js',
-  'src/game.js', 'src/levels.js', 'src/physics.js', 'src/collide.js', 'src/litho.js', 'src/audio.js'];
+  'vendor/three.module.min.js', 'vendor/utils/BufferGeometryUtils.js',
+  'src/game.js', 'src/levels.js', 'src/physics.js', 'src/collide.js', 'src/litho.js', 'src/life.js', 'src/route.js', 'src/audio.js'];
 // Level assets are large, so they are cached as each level is first played rather than up front.
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {

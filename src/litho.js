@@ -1,7 +1,7 @@
-// The look: a hand-printed lithograph. Stone is shaded with engraver's hatching
-// that thickens where the baked ambient occlusion and the light say it is dark.
-// Textures are projected in world space, so the Blender meshes need no texture UVs
-// (their one UV set is the occlusion map).
+// The look: a hand-coloured print. Sunlight and shadow come from one baked channel (0-0.5 is
+// occlusion in the shade, 0.5-1 adds direct sun); the shade is coloured, and carries
+// engraver's hatching. Everything, near or far, fades into the same sky, so distant
+// buildings dissolve into whatever part of the sky is behind them.
 import * as THREE from 'three';
 
 const rgb = (hex) => new THREE.Vector3((hex >> 16 & 255) / 255, (hex >> 8 & 255) / 255, (hex & 255) / 255);
@@ -43,80 +43,175 @@ function hatchTexture() {
 }
 
 let hatch = null;
-const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); white.needsUpdate = true;
+const white = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat); white.needsUpdate = true;
 
-const VERT = `
-attribute vec4 color;
-varying vec3 vP; varying vec3 vN; varying vec4 vC; varying vec2 vUv; varying float vD;
-void main() {
-  vec4 wp = modelMatrix * vec4(position, 1.0);
-  vP = wp.xyz; vN = normalize(mat3(modelMatrix) * normal); vC = color; vUv = uv;
-  vec4 mv = viewMatrix * wp; vD = -mv.z;
-  gl_Position = projectionMatrix * mv;
+// One set of uniforms shared by every material in the level.
+export const shared = {
+  time: { value: 0 }, skyTop: { value: new THREE.Vector3() }, skyMid: { value: new THREE.Vector3() }, skyLow: { value: new THREE.Vector3() },
+  sunCol: { value: new THREE.Vector3() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, shade: { value: new THREE.Vector3() },
+  ink: { value: new THREE.Vector3() }, fogDensity: { value: 0.005 }, eye: { value: new THREE.Vector3() }, starry: { value: 0 },
+};
+export function setLight(cfg, sun) {
+  const u = shared;
+  u.skyTop.value.copy(rgb(cfg.sky[0])); u.skyMid.value.copy(rgb(cfg.sky[1])); u.skyLow.value.copy(rgb(cfg.sky[2]));
+  u.sunCol.value.copy(rgb(cfg.sunCol)); u.sunDir.value.fromArray(sun).normalize(); u.shade.value.copy(rgb(cfg.shade));
+  u.ink.value.copy(rgb(cfg.ink)); u.fogDensity.value = cfg.dens; u.starry.value = cfg.stars ? 1 : 0;
+}
+
+const SKY = `
+uniform vec3 skyTop; uniform vec3 skyMid; uniform vec3 skyLow; uniform vec3 sunCol; uniform vec3 sunDir;
+vec3 skyAt(vec3 d) {
+  vec3 c = d.y > 0.0 ? mix(skyMid, skyTop, pow(d.y, 0.72)) : mix(skyMid, skyLow, pow(-d.y, 0.8));
+  c = mix(c, vec3(1.0, 0.99, 0.97), 0.30 * exp(-22.0 * (d.y - 0.30) * (d.y - 0.30)));     // keeps warm-to-cool from passing through grey
+  float s = max(dot(d, sunDir), 0.0);
+  return mix(c, sunCol, 0.38 * pow(s, 5.0) + 0.42 * pow(s, 48.0));
 }`;
+const FADE = `
+uniform float fogDensity; uniform vec3 eye;
+varying vec3 vSky; varying float vD;
+void fade(vec3 wp) { vec3 d = wp - eye; vD = length(d); vSky = skyAt(d / max(vD, 1e-3)); }`;
+const FADED = `
+uniform float fogDensity; varying vec3 vSky; varying float vD;
+vec3 faded(vec3 c) { float f = fogDensity * vD; return mix(vSky, c, exp(-f * f)); }`;
 
-const FRAG = `
-precision highp float;
-uniform sampler2D ao; uniform sampler2D hatch;
-uniform vec3 paper; uniform vec3 ink; uniform vec3 shade; uniform vec3 axisX; uniform vec3 axisY; uniform vec3 axisZ; uniform vec3 fogColor; uniform vec3 light; uniform vec3 eye;
-uniform float fogDensity;
-varying vec3 vP; varying vec3 vN; varying vec4 vC; varying vec2 vUv; varying float vD;
-void main() {
-  vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
-  float occ = texture2D(ao, vUv).r;
-  occ = smoothstep(0.08, 0.95, occ);
-  float lit = 0.66 + 0.30 * dot(n, light) + 0.10 * max(dot(n, normalize(eye - vP)), 0.0);
-  float tone = clamp(lit * (0.50 + 0.50 * sqrt(occ)), 0.0, 1.0);   // interiors stay readable
-  vec3 w = pow(abs(n), vec3(6.0)); w /= (w.x + w.y + w.z);
-  float sc = 0.31;
-  vec3 h = texture2D(hatch, vP.zy * sc).rgb * w.x + texture2D(hatch, vP.xz * sc).rgb * w.y + texture2D(hatch, vP.xy * sc).rgb * w.z;
-  vec3 tint = pow(vC.rgb, vec3(0.4545));
-  vec3 col;
-  if (vC.a < 0.25) {
-    col = tint * (0.80 + 0.20 * occ);                    // signal surfaces stay bright
-  } else {
-    // each world axis has its own cast, like the three tones of an Escher cube, and
-    // shadows fall toward a colour rather than toward grey
-    vec3 base = tint * paper * (axisX * w.x + axisY * w.y + axisZ * w.z);
-    col = mix(base * shade, base, smoothstep(0.22, 0.92, tone));
-    float stone = step(0.75, vC.a);                     // painted surfaces have no masonry joints
-    float far = smoothstep(70.0, 25.0, vD);             // hatching dissolves into tone far away
-    float amt = (1.0 - h.r) * smoothstep(0.78, 0.50, tone) + (1.0 - h.g) * smoothstep(0.52, 0.26, tone);
-    amt = amt * mix(0.45, 0.62, stone) * far + (1.0 - h.b) * 0.38 * far * stone;
-    col = mix(col, ink, clamp(amt, 0.0, 0.85));
-  }
-  float f = 1.0 - exp(-fogDensity * fogDensity * vD * vD);
-  gl_FragColor = vec4(mix(col, fogColor, clamp(f, 0.0, 1.0)), 1.0);
-}`;
-
-export function lithoMaterial(cfg, aoTex) {
+export function lithoMaterial(cfg, lightTex) {
   hatch ||= hatchTexture();
   return new THREE.ShaderMaterial({
-    vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide,
-    uniforms: {
-      ao: { value: aoTex || white }, hatch: { value: hatch },
-      paper: { value: rgb(cfg.paper) }, ink: { value: rgb(cfg.ink) }, shade: { value: rgb(cfg.shade) },
-      axisX: { value: rgb(cfg.axis[0]) }, axisY: { value: rgb(cfg.axis[1]) }, axisZ: { value: rgb(cfg.axis[2]) }, fogColor: { value: rgb(cfg.fog) },
-      light: { value: new THREE.Vector3(0.45, 0.8, 0.4).normalize() }, eye: { value: new THREE.Vector3() },
-      fogDensity: { value: cfg.dens },
-    },
+    side: THREE.DoubleSide,
+    uniforms: { ...shared, lightMap: { value: lightTex || white }, hatch: { value: hatch },
+      axisX: { value: rgb(cfg.axis[0]) }, axisY: { value: rgb(cfg.axis[1]) }, axisZ: { value: rgb(cfg.axis[2]) } },
+    vertexShader: `
+attribute vec4 color; attribute vec4 pos4;
+uniform float time; uniform vec3 axisX; uniform vec3 axisY; uniform vec3 axisZ;
+varying vec3 vP; varying vec3 vC; varying float vA; varying vec2 vUv; varying vec2 vH;
+${SKY}${FADE}
+void main() {
+  vec4 wp = modelMatrix * vec4(pos4.xyz, 1.0);
+  if (pos4.w > 0.5) { float a = time * 5.0 + wp.x * 1.7 + wp.z * 1.3; wp.xyz += vec3(sin(a), 0.5 * sin(a * 1.3 + 1.0), cos(a * 0.9)) * 0.13; }
+  vP = wp.xyz; vUv = uv;
+  vec3 n = normal, w = n * n;
+  vC = color.rgb * (axisX * w.x + axisY * w.y + axisZ * w.z); vA = color.a;    // each world axis has its own cast
+  w = abs(n);                                                                  // flat faces: one projection is enough
+  vH = 0.31 * (w.x > w.y && w.x > w.z ? wp.zy : w.y > w.z ? wp.xz : wp.xy);
+  fade(wp.xyz);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`,
+    fragmentShader: `
+precision highp float;
+uniform sampler2D lightMap; uniform sampler2D hatch; uniform vec3 ink; uniform vec3 shade; uniform vec3 sunCol;
+varying vec3 vP; varying vec3 vC; varying float vA; varying vec2 vUv; varying vec2 vH;
+${FADED}
+void main() {
+  float L = texture2D(lightMap, vUv).r, occ = clamp(L * 2.0, 0.0, 1.0), lit = smoothstep(0.46, 0.92, L);
+  vec3 col;
+  if (vA < 0.25) col = vC * (0.74 + 0.10 * occ + 0.20 * lit);                  // bends stay bright
+  else {
+    vec3 dark = vC * mix(shade, vec3(1.0), 0.16 * occ) * (0.52 + 0.48 * occ);
+    vec3 sunny = vC * mix(vec3(1.0), sunCol, 0.35) * 1.07;
+    col = mix(dark, sunny, lit);
+    float far = smoothstep(75.0, 22.0, vD);
+    if (far > 0.0) {
+      vec3 h = 1.0 - texture2D(hatch, vH).rgb;
+      float stone = step(0.75, vA), dim = 1.0 - lit;
+      float amt = h.r * dim * (0.16 + 0.42 * (1.0 - occ)) + h.g * dim * smoothstep(0.75, 0.25, occ) * 0.55;
+      col = mix(col, ink, min(0.8, far * (amt * mix(0.45, 0.85, stone) + h.b * stone * (0.20 + 0.16 * dim))));
+    }
+  }
+  gl_FragColor = vec4(faded(col), 1.0);
+}`,
+  });
+}
+
+// Flat-coloured things: balloons, birds, clouds, walkers, treasure. Works with instancing.
+// Vertex alpha says how much of the instance colour a part takes.
+export function propMaterial({ glow = 0, flap = false, soft = false, opacity = 1 } = {}) {
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, transparent: opacity < 1, uniforms: { ...shared, glow: { value: glow }, opacity: { value: opacity } },
+    vertexShader: `
+attribute vec4 color; varying vec3 vC; uniform float time; uniform vec3 shade; uniform float glow;
+${SKY}${FADE}
+void main() {
+  mat4 m = modelMatrix; vec3 tint = vec3(1.0);
+  #ifdef USE_INSTANCING
+    m = m * instanceMatrix;
+  #endif
+  #ifdef USE_INSTANCING_COLOR
+    tint = instanceColor;
+  #endif
+  vec3 p = position;
+  ${flap ? 'float a = sin(time * 9.0 + instanceMatrix[3].x * 0.7 + instanceMatrix[3].z) * 0.75; p.y += abs(p.x) * sin(a); p.x *= cos(a);' : ''}
+  vec4 wp = m * vec4(p, 1.0);
+  vec3 n = normalize(mat3(m) * normal);
+  float l = ${soft ? '0.5 + 0.5 * dot(n, sunDir)' : 'smoothstep(-0.25, 0.75, dot(n, sunDir))'};
+  vec3 c = color.rgb * mix(vec3(1.0), tint, color.a);
+  vC = mix(mix(c * shade, c * mix(vec3(1.0), sunCol, 0.3) * 1.05, l), c, glow);
+  fade(wp.xyz);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`,
+    fragmentShader: `precision highp float; varying vec3 vC; uniform float opacity; ${FADED} void main() { gl_FragColor = vec4(faded(vC), opacity); }`,
+  });
+}
+
+// Sparks: soft round lights that breathe. aLife 1 = there, 0 = taken.
+export function sparkMaterial(color, size = 0.5) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.NormalBlending,
+    uniforms: { ...shared, tint: { value: rgb(color) }, size: { value: size }, px: { value: 800 }, alpha: { value: 1 } },
+    vertexShader: `attribute float aLife; attribute float aSeed; uniform float time; uniform float size; uniform float px; uniform vec3 eye; varying float vL; varying float vT;
+void main() {
+  vec3 wp = position; float d = length(wp - eye);
+  vL = aLife * smoothstep(110.0, 55.0, d); vT = 0.5 + 0.5 * sin(time * 3.0 + aSeed);
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  gl_PointSize = vL > 0.0 ? clamp(px * size * (0.85 + 0.3 * vT) * (2.0 - aLife) / max(gl_Position.w, 0.2), 2.0, 260.0) : 0.0;
+}`,
+    fragmentShader: `precision highp float; uniform vec3 tint; uniform float alpha; varying float vL; varying float vT;
+void main() {
+  vec2 q = gl_PointCoord * 2.0 - 1.0; float r = length(q); if (r > 1.0 || vL <= 0.0) discard;
+  float star = max(0.0, 1.0 - 5.0 * abs(q.x * q.y) - r * 0.9), core = smoothstep(0.34, 0.16, r), halo = (1.0 - r) * (1.0 - r);
+  gl_FragColor = vec4(mix(tint, vec3(1.0, 1.0, 0.94), min(1.0, core + star * 0.6)), alpha * vL * min(1.0, core + 0.55 * halo + star * (0.5 + 0.4 * vT)));
+}`,
   });
 }
 
 export function waterMaterial(cfg) {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    uniforms: { time: { value: 0 }, fogColor: { value: rgb(cfg.fog) }, fogDensity: { value: cfg.dens }, tint: { value: rgb(cfg.water) } },
-    vertexShader: `varying vec3 vP; varying float vD;
-      void main() { vec4 wp = modelMatrix * vec4(position, 1.0); vP = wp.xyz; vec4 mv = viewMatrix * wp; vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `precision highp float; uniform float time; uniform vec3 fogColor; uniform vec3 tint; uniform float fogDensity; varying vec3 vP; varying float vD;
-      void main() {
-        float s = vP.x + vP.y + vP.z;
-        float a = sin(s * 5.0 - time * 5.0 + sin((vP.x - vP.z) * 3.0) * 1.5), b = sin(s * 11.0 - time * 8.0 + vP.y * 2.0);
-        float lines = smoothstep(0.75, 1.0, a) + 0.5 * smoothstep(0.85, 1.0, b);
-        vec3 col = mix(tint, vec3(1.0), clamp(lines, 0.0, 1.0));
-        float f = 1.0 - exp(-fogDensity * fogDensity * vD * vD);
-        gl_FragColor = vec4(mix(col, fogColor, f), 0.62);
-      }`,
+    uniforms: { ...shared, tint: { value: rgb(cfg.water) } },
+    vertexShader: `varying vec3 vP; ${SKY}${FADE} void main() { vec4 wp = modelMatrix * vec4(position, 1.0); vP = wp.xyz; fade(wp.xyz); gl_Position = projectionMatrix * viewMatrix * wp; }`,
+    fragmentShader: `precision highp float; uniform float time; uniform vec3 tint; varying vec3 vP; ${FADED}
+void main() {
+  float s = vP.x + vP.y + vP.z;
+  float a = sin(s * 5.0 - time * 5.0 + sin((vP.x - vP.z) * 3.0) * 1.5), b = sin(s * 11.0 - time * 8.0 + vP.y * 2.0);
+  float lines = smoothstep(0.75, 1.0, a) + 0.5 * smoothstep(0.85, 1.0, b);
+  gl_FragColor = vec4(faded(mix(tint, vec3(1.0), clamp(lines, 0.0, 1.0))), 0.72);
+}`,
   });
 }
+
+// Drawn last, at the far plane, so only the sky you can actually see costs anything.
+export function makeSky() {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, uniforms: shared,
+    vertexShader: 'varying vec3 vDir; void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }',
+    fragmentShader: `precision highp float; varying vec3 vDir; uniform float time; uniform float starry; ${SKY}
+float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+void main() {
+  vec3 d = normalize(vDir), c = skyAt(d);
+  float s = dot(d, sunDir);
+  // thin engraved streaks of cirrus, following the horizon
+  float band = sin(d.y * 34.0 + 1.6 * sin(d.x * 3.1 + time * 0.01) + 1.3 * sin(d.z * 4.3 + 1.7)) * sin(d.x * 4.0 + d.z * 5.0 + d.y * 6.0);
+  c = mix(c, mix(skyMid, vec3(1.0), 0.6), 0.22 * smoothstep(0.35, 1.0, band) * smoothstep(0.9, 0.2, abs(d.y)));
+  if (starry > 0.5 && d.y > 0.02) {
+    vec3 g = d * 95.0, id = floor(g); float h = hash(id);
+    if (h > 0.985) { vec3 o = fract(g) - 0.5; c += vec3(1.0, 0.95, 0.8) * smoothstep(0.32, 0.05, length(o)) * (0.6 + 0.4 * sin(time * 2.0 + h * 900.0)) * smoothstep(0.02, 0.4, d.y); }
+  }
+  // the sun: a printed disc with two engraved rings
+  c = mix(c, vec3(1.0, 0.98, 0.9), smoothstep(0.9972, 0.9978, s));
+  float ring = smoothstep(0.0009, 0.0, abs(s - 0.9945)) + 0.6 * smoothstep(0.0009, 0.0, abs(s - 0.9905));
+  c = mix(c, vec3(1.0, 0.98, 0.9), 0.55 * ring);
+  gl_FragColor = vec4(c + (hash(vec3(gl_FragCoord.xy, 1.0)) - 0.5) / 160.0, 1.0);   // dithered: no banding
+}`,
+  }));
+  m.frustumCulled = false; m.renderOrder = 5; return m;
+}
+export { rgb };

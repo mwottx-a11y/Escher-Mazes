@@ -1,11 +1,11 @@
 {
   "name": "escher-mazes",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "python3 -m http.server 8080",
     "test": "node test/world.test.mjs",
-    "levels": "python3 blender/build.py"
+    "levels": "python3 blender/build.py && node blender/flights.mjs"
   }
 }

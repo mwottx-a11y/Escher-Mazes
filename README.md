@@ -22,7 +22,7 @@ because browsers block ES modules on `file://`.)
 | --- | --- |
 | W A S D | walk (Shift to run) |
 | Mouse, or ← → | look |
-| Space | jump |
+| Space | jump; hold to glide under a parasol; on a compass rose, take off |
 | H | show the way for a few seconds |
 | R | return to the path (also happens by itself if you fall off) |
 | M / P or Esc | mute / pause |
@@ -40,6 +40,10 @@ branch → this branch, `/ (root)`*. Then open the Pages URL on your phone and c
 from its own icon and keeps working offline.
 
 **Goal:** there is no puzzle to solve. Wander, collect the golden tribars, and find the sphere.
+Trails of sparks lead along every branch; keep picking them up and you build speed. Compass
+roses in the paving fly you across the void to another part of the building, usually with a
+different idea of down. The residents raise their hats. Each building has three ribbons:
+explored, every spark, every flight.
 Every building has several ways round, and `H` always shows the shortest way from where you
 are to the nearest thing you haven't found.
 
@@ -64,20 +68,25 @@ birds, and pieces of architecture you can't reach, built for other people's grav
   (position, forward, up) and lays masonry as it walks: decks, arcaded bridges, stairs, spiral towers,
   courtyards, keeps, and the curved bends that roll gravity through 90°. Arches are real boolean cuts.
 - `blender/levels.py` – the three buildings, each a short program for the turtle.
-- `blender/build.py` – builds each level, bakes ambient occlusion with Cycles, and writes
-  `assets/<level>.glb` (mesh), `.ao.jpg` (lightmap), `.col.bin` (collision triangles) and `.json`
-  (spawn, treasures, exit, and the route used for hints, respawning and testing).
+- `blender/build.py` – builds each level, removes faces buried inside solid stone, bakes sunlight and
+  ambient occlusion with Cycles into one 8-bit channel, and writes `assets/<level>.mesh` (quantised
+  vertices in chunks, gzipped), `.light.webp`, `.col` (collision triangles) and `.json` (spawn,
+  treasures, route, chunk table). Add `--glb` to export a level for other 3D tools.
+- `blender/flights.mjs` – searches for flight paths that start and end under open sky, save a long
+  walk, and never come within 0.9 m of masonry.
+- `src/route.js` – the route graph, hints, sparks and flight curves; shared by game, build and tests.
 - `src/collide.js`, `src/physics.js` – triangle-soup collision and a walker whose "up" is a free vector:
   on a bend it follows the surface, elsewhere it settles on the nearest axis.
-- `src/litho.js` – the print shader: flat colour with a different cast for each world axis, coloured
-  shadows from the baked occlusion, and engraver's hatching and masonry joints where it is dark.
-- `src/game.js`, `src/audio.js` – loading, game loop, HUD, touch controls, synthesised sound.
+- `src/litho.js` – the shaders: stone, props, water, sparks, sky. Distance fades into the actual sky
+  behind it; all lighting is baked, so there are no lights or shadow passes at run time.
+- `src/life.js` – clouds, balloons, birds and the residents, all instanced.
+- `src/game.js`, `src/audio.js` – loading, game loop, HUD, touch controls, synthesised sound and music.
 
 ### Rebuilding the levels
 
 ```sh
-pip install bpy        # Blender as a Python module (needs Python 3.13 for bpy 5.x)
-npm run levels         # all three, about a minute each; add `-- --no-bake` for a quick pass
+pip install bpy numpy pillow        # Blender as a Python module (needs Python 3.13 for bpy 5.x)
+npm run levels         # all three side by side, a few minutes; --no-bake on build.py for a quick pass
 ```
 
 ## Tests
@@ -86,9 +95,9 @@ npm run levels         # all three, about a minute each; add `-- --no-bake` for 
 npm test
 ```
 
-A bot walks every branch of each building through the real collision and physics and must
-collect every tribar and reach the exit. Loops are declared in the level program, and the build
+The levels are tested side by side. A bot walks every branch, then again at top speed, of each building through the real collision and physics and must
+collect every tribar and spark and reach the exit; every flight must be clear and must land. Loops are declared in the level program, and the build
 fails if one doesn't actually close. `blender/build.py` also checks every point of the
 route for a floor and headroom and fails the build if any is missing.
 
-three.js r160 (with GLTFLoader) is vendored in `vendor/` (MIT licence).
+three.js r160 is vendored in `vendor/` (MIT licence).

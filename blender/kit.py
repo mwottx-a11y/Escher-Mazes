@@ -159,6 +159,7 @@ class Geo:
         self.v, self.f, self.c = [], [], []          # visible masonry
         self.cv, self.cf, self.cflag = [], [], []    # collision
         self.wv, self.wf = [], []                    # water
+        self.sway = []                               # vertices that flutter in the wind
 
     def paint(self, color):
         """Turn a symbolic colour into this building's actual paint."""
@@ -186,10 +187,12 @@ class Geo:
 
     def add(self, M, mesh, color=STONE, col=SOLID, vis=True):
         verts, faces = mesh
+        flutter = vis and color == FLAG
         if vis: color = self.paint(color)
         pts = [tuple(M @ Vector(p)) for p in verts]
         if vis:
             o = len(self.v); self.v += pts
+            if flutter: self.sway += [o + f[2] for f in faces if len(f) == 3]     # the free tip of a pennant
             self.f += [tuple(i + o for i in f) for f in faces]; self.c += [color] * len(faces)
         if col:
             o = len(self.cv); self.cv += pts
@@ -264,19 +267,21 @@ def arches_under(g, M, L, depth, tiers=1, hw=1.7):
     step = a + 1.2 + 2.6
     for k in range(tiers):
         top = -TH - k * step
-        zc = top - .6 - a
+        zc = top - .6 - a; i = .08 if k else 0            # lower tiers sit inside the piers, not flush with them
         for j in range(n):
-            y0 = j * b
-            prof = [(y0, top), (y0 + b, top), (y0 + b, zc), (y0 + b / 2 + a, zc)] + \
-                [(y0 + b / 2 + a * math.cos(t), zc + a * math.sin(t)) for t in [math.pi * i / 10 for i in range(1, 10)]] + \
-                [(y0 + b / 2 - a, zc), (y0, zc)]
-            g.add(M, extrude_x(prof, -hw, hw), STONE2 if k % 2 else STONE)
+            y0 = j * b; ya = y0 + (i if j == 0 else 0); yb = y0 + b - (i if j == n - 1 else 0)
+            prof = [(ya, top), (yb, top), (yb, zc), (y0 + b / 2 + a, zc)] + \
+                [(y0 + b / 2 + a * math.cos(t), zc + a * math.sin(t)) for t in [math.pi * q / 10 for q in range(1, 10)]] + \
+                [(y0 + b / 2 - a, zc), (ya, zc)]
+            g.add(M, extrude_x(prof, -hw + i, hw - i), STONE2 if k % 2 else STONE)
         if k: g.add(M, box(-hw - .15, hw + .15, 0, L, top - .05, top + .25), STONE2, col=0)
     for j in range(n + 1):
         w = .7 if 0 < j < n else .35
         y = j * b
         y0, y1 = (y - w, y + w) if 0 < j < n else ((0, .7) if j == 0 else (L - .7, L))
         g.add(M, box(-hw, hw, y0, y1, -depth, -TH - .6 - a), DARK)
+        yc = (y0 + y1) / 2                                     # each pier ends in a point
+        g.add(M, ([(-hw, y0, -depth), (hw, y0, -depth), (hw, y1, -depth), (-hw, y1, -depth), (0, yc, -depth - 1.5)], [(0, 1, 2, 3), (1, 0, 4), (2, 1, 4), (3, 2, 4), (0, 3, 4)]), STONE2, col=0)
         g.add(M, box(-hw - .12, hw + .12, y0 - .1, y1 + .1, -TH - .6 - a - .3, -TH - .6 - a), STONE2, col=0)
 
 
@@ -534,10 +539,16 @@ class Turtle:
                 for sy in (-1, 1):
                     g.add(C, lathe([(.24, 0), (.24, 1.5), (.34, 1.5), (0, 2.5)], 4, sx * (h - .15), sy * (h - .15), math.pi / 4), STONE2, col=0)
         if under == 'sq':
-            g.add(C, box(-h + .3, h - .3, -h + .3, h - .3, -depth, -TH), DARK)
-            g.add(C, box(-h + .1, h - .1, -h + .1, h - .1, -2.2, -1.9), STONE2, col=0)
+            q = math.sqrt(2) * h                                   # a corbelled, tapering foot, as if the tower grew from nothing
+            g.add(C, lathe([(q - .4, -1.9), (q - .4, -TH)], 4, 0, 0, math.pi / 4), DARK)
+            g.add(C, lathe([(q * .80, -2.4), (q - .1, -2.1), (q - .1, -1.8)], 4, 0, 0, math.pi / 4), STONE2)
+            g.add(C, lathe([(q * .42, -depth), (q * .56, -depth * .62), (q * .80, -2.4)], 4, 0, 0, math.pi / 4), DARK)
+            g.add(C, lathe([(q * .30, -depth - .7), (q * .48, -depth - .3), (q * .48, -depth)], 4, 0, 0, math.pi / 4), STONE2)
+            g.add(C, lathe([(0, -depth - 2.6), (q * .28, -depth - .7)], 4, 0, 0, math.pi / 4), ROOF)
         elif under == 'round':
-            g.add(C, lathe([(h * 1.0, -depth), (h * .92, -depth + 3), (h * .92, -1.4), (h * 1.3, -TH)], 14), DARK)
+            g.add(C, lathe([(h * .5, -depth), (h * .62, -depth * .55), (h * .88, -2.2), (h * 1.3, -TH)], 14), DARK)
+            g.add(C, lathe([(h * .40, -depth - .7), (h * .60, -depth - .3), (h * .60, -depth)], 14), STONE2)
+            g.add(C, lathe([(0, -depth - 2.8), (h * .38, -depth - .7)], 14), ROOF)
         if top: pavilion(g, C, h - .7, top)
         self.skip(h)
 
@@ -551,6 +562,9 @@ class Turtle:
         g.add(M, box(-h, h, 0, n, -.6, 0), PAVE)
         g.add(M, box(-h + .6, h - .6, .6, n - .6, -depth, -.6), DARK)
         g.add(M, box(-h - .2, h + .2, -.2, n + .2, -1.0, -.6), STONE2, col=0)
+        K = M @ T((0, h, -depth)); q = math.sqrt(2) * h            # the rock it stands on, hanging in the air
+        g.add(K, lathe([(q * .84, -.8), (q * .99, 0)], 4, 0, 0, math.pi / 4), STONE2)
+        g.add(K, lathe([(0, -h * 1.15), (q * .20, -h * .72), (q * .52, -h * .34), (q * .82, -.8)], 4, 0, 0, math.pi / 4), DARK)
         for k in range(4):                         # buttresses down the base
             Rk = M @ T((0, h, 0)) @ RZ(90 * k)
             for x in (-h * .55, 0, h * .55):
@@ -662,6 +676,7 @@ def folly(g, M, kind):
 def scatter(g, tour, count, seed, near=16.0, reach=(20, 44)):
     """Place follies around the route, in every orientation, wherever there is room."""
     import random
+    g.main = len(g.f)                              # faces from here on are scenery: less light resolution
     rnd = random.Random(seed); placed = []; rots = []
     for a in (RX(0), RX(90), RX(-90), RX(180), RY(90), RY(-90)):
         for k in range(4): rots.append(a @ RZ(90 * k))

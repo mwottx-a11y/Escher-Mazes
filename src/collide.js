@@ -69,6 +69,7 @@ export class TriWorld {
       const w = (d4 - d3) / (d4 - d3 + d5 - d6);
       out[0] = bx + (cx - bx) * w; out[1] = by + (cy - by) * w; out[2] = bz + (cz - bz) * w; return;
     }
+    if (!(va + vb + vc > 1e-12)) { out[0] = ax; out[1] = ay; out[2] = az; return; }      // a sliver with no area
     const den = 1 / (va + vb + vc), v = vb * den, w = vc * den;
     out[0] = ax + abx * v + acx * w; out[1] = ay + aby * v + acy * w; out[2] = az + abz * v + acz * w;
   }
