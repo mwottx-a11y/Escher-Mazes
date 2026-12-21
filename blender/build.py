@@ -19,6 +19,7 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 import kit
+from backs import add_backs
 from levels import LEVELS
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets')
@@ -229,6 +230,7 @@ def build(name):
         'water': [[three(g.wv[i]) for i in f] for f in g.wf],
     }
     json.dump(meta, open(os.path.join(OUT, name + '.json'), 'w'), separators=(',', ':'))
+    add_backs(name)
     print(f'  done in {time.time() - t0:.0f}s')
     return bad
 

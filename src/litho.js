@@ -38,7 +38,7 @@ function hatchTexture() {
   for (let i = 0; i < S * S; i++) { out[i * 4] = layers[0][i * 4]; out[i * 4 + 1] = layers[1][i * 4]; out[i * 4 + 2] = layers[2][i * 4]; out[i * 4 + 3] = 255; }
   const t = new THREE.DataTexture(out, S, S, THREE.RGBAFormat);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+  t.generateMipmaps = true; t.anisotropy = 2; t.needsUpdate = true;
   return t;
 }
 
@@ -77,7 +77,6 @@ vec3 faded(vec3 c) { float f = fogDensity * vD; return mix(vSky, c, exp(-f * f))
 export function lithoMaterial(cfg, lightTex) {
   hatch ||= hatchTexture();
   return new THREE.ShaderMaterial({
-    side: THREE.DoubleSide,
     uniforms: { ...shared, lightMap: { value: lightTex || white }, hatch: { value: hatch },
       axisX: { value: rgb(cfg.axis[0]) }, axisY: { value: rgb(cfg.axis[1]) }, axisZ: { value: rgb(cfg.axis[2]) } },
     vertexShader: `

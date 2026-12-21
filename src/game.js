@@ -123,7 +123,7 @@ async function lightTexture(blob) {
   if (!blob) return null;
   const img = await createImageBitmap(blob, { colorSpaceConversion: 'none' });
   const t = new THREE.Texture(img);
-  t.format = THREE.RedFormat; t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true;
+  t.format = THREE.RedFormat; t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true;
   renderer.initTexture(t);                                          // upload now, not on the first frame
   return t;
 }
@@ -185,7 +185,7 @@ async function loadLevel(i) {
     const c = new THREE.Color(); for (let k = 0; k < G.pads.length * 4; k++) { const [r, g, b] = rgb(G.pads[k >> 2].c).toArray(); c.r = r; c.g = g; c.b = b; G.air.setColorAt(k, c); }
   }
 
-  const sp = meta.spawn; placePlayer(G.pl, sp.pos, sp.up);
+  const sp = meta.spawn; placePlayer(G.pl, sp.pos.map((v, k) => v + sp.fwd[k] * 0.3), sp.up);   // not exactly on a slab edge
   const f = V(sp.fwd), u = V(sp.up), rt = new THREE.Vector3().crossVectors(f, u);
   G.qb.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rt, u, f.clone().negate()));
   G.prevUp.copy(u); G.yaw = 0; G.pitch = 0;

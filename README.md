@@ -72,6 +72,8 @@ birds, and pieces of architecture you can't reach, built for other people's grav
   ambient occlusion with Cycles into one 8-bit channel, and writes `assets/<level>.mesh` (quantised
   vertices in chunks, gzipped), `.light.webp`, `.col` (collision triangles) and `.json` (spawn,
   treasures, route, chunk table). Add `--glb` to export a level for other 3D tools.
+- `blender/backs.py` – last step of a build: adds a reverse side to the few faces that need one, so the
+  game can draw single-sided.
 - `blender/flights.mjs` – searches for flight paths that start and end under open sky, save a long
   walk, and never come within 0.9 m of masonry.
 - `src/route.js` – the route graph, hints, sparks and flight curves; shared by game, build and tests.
